@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test Workspace
+        run: cargo test --workspace --no-fail-fast
+      - name: Build Release
+        run: cargo build --release
+      - name: Verify Binary
+        run: |
+          if (-not (Test-Path "target\release\takt.exe")) { throw "takt.exe missing" }
+          Get-Item "target\release\takt.exe" | Select-Object Name, Length
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: takt-windows-x64
+          path: target/release/takt.exe
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/takt.exe
+          generate_release_notes: true

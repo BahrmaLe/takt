@@ -1,0 +1,12 @@
+/target/
+/replica/
+/docs/
+AGENTS.md
+scripts/check_replica_gates.py
+*.log
+*.bak
+*.pdb
+**/*.rs.bk
+__pycache__/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,8 @@
+[package]
+name = "takt-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+takt-core = { path = "../takt-core" }

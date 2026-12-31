@@ -1,0 +1,10 @@
+Takt Audio Asset Attribution
+============================
+
+The embedded tactile UI audio files in this directory:
+- switch.wav (from ui_tap-variant-01.ogg)
+- tick.wav   (from navigation_hover-tap.ogg)
+
+are trimmed and normalized mono PCM conversions of Google Material Design
+Product Sounds, licensed under Creative Commons Attribution 4.0 International
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
