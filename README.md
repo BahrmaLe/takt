@@ -16,7 +16,7 @@
 - **Automatic RU/EN Layout Switcher**
   - Lightweight keyboard-hook switcher with one-tap undo (`Double Left Shift`), per-app layout memory, password-field immunity, and CapsLock inversion recovery.
 - **macOS Shortcuts & Windows Ergonomics**
-  - Optional `Alt`-mapped editing shortcuts (`Alt+C/V/X/Z/A/F`), `Alt+Click` path opener, smart Open/Save dialog jumping, and hot-corner quick notes.
+  - Optional `Alt`-mapped editing shortcuts (`Alt+C/V/X/Z/A/F`), `Alt+Click` path opener, smart Open/Save dialog jumping, hot-corner quick notes, and **2-finger pinch-to-zoom bridge for Telegram Desktop Media Viewer**.
 
 ## Default Shortcuts
 

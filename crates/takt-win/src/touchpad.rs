@@ -38,6 +38,11 @@ const TAP_MAX_MS: u64 = 240;
 const TAP_MAX_TRAVEL: f32 = 0.020;
 const TAP_COOLDOWN_MS: u64 = 350;
 const STALE_PHASE_MS: u64 = 400;
+const PINCH_DEADZONE: f32 = 0.032;
+const PINCH_STEP: f32 = 0.036;
+const PINCH_DOMINANCE_RATIO: f32 = 1.15;
+const SCROLL_REJECT_TRAVEL: f32 = 0.055;
+const SCROLL_REJECT_RATIO: f32 = 0.65;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GestureAxis {
@@ -64,6 +69,9 @@ pub enum GestureUpdate {
         velocity: f32,
     },
     ThreeFingerTap,
+    PinchZoom {
+        steps: i32,
+    },
     Cancel,
 }
 
@@ -529,11 +537,121 @@ pub fn register_touchpad_raw_input(hwnd: HWND) -> bool {
     unsafe { RegisterRawInputDevices(&rid, size_of::<RAWINPUTDEVICE>() as u32).is_ok() }
 }
 
+/// Scroll-safe 2-finger pinch-to-zoom tracker for bridging Telegram Desktop's media viewer.
+#[derive(Debug, Default)]
+pub struct PinchTracker {
+    active: bool,
+    locked_pinch: bool,
+    rejected_as_scroll: bool,
+    ids: (u32, u32),
+    anchor_dist: f32,
+    last_emit_dist: f32,
+    anchor_mx: f32,
+    anchor_my: f32,
+    prev_ms: u64,
+}
+
+impl PinchTracker {
+    pub fn reset(&mut self) {
+        self.active = false;
+        self.locked_pinch = false;
+        self.rejected_as_scroll = false;
+        self.ids = (0, 0);
+        self.anchor_dist = 0.0;
+        self.last_emit_dist = 0.0;
+        self.anchor_mx = 0.0;
+        self.anchor_my = 0.0;
+        self.prev_ms = 0;
+    }
+
+    pub fn feed(&mut self, frame: &TouchFrame, cfg: &TouchpadConfig) -> Option<GestureUpdate> {
+        if !cfg.enabled {
+            self.reset();
+            return None;
+        }
+        if self.active
+            && self.prev_ms != 0
+            && frame.timestamp_ms.saturating_sub(self.prev_ms) > STALE_PHASE_MS
+        {
+            self.reset();
+        }
+
+        let mut pair: [Option<FingerContact>; 2] = [None, None];
+        let mut count = 0usize;
+        for &f in &frame.fingers {
+            if f.tip_down && f.confident {
+                if count < 2 {
+                    pair[count] = Some(f);
+                }
+                count += 1;
+            }
+        }
+        if count != 2 {
+            self.reset();
+            return None;
+        }
+        let (Some(f0), Some(f1)) = (pair[0], pair[1]) else {
+            self.reset();
+            return None;
+        };
+        let (a, b) = if f0.id <= f1.id { (f0, f1) } else { (f1, f0) };
+        let dist = (a.x - b.x).hypot(a.y - b.y);
+        let mx = (a.x + b.x) * 0.5;
+        let my = (a.y + b.y) * 0.5;
+
+        if !self.active || self.ids != (a.id, b.id) {
+            self.active = true;
+            self.locked_pinch = false;
+            self.rejected_as_scroll = false;
+            self.ids = (a.id, b.id);
+            self.anchor_dist = dist;
+            self.last_emit_dist = dist;
+            self.anchor_mx = mx;
+            self.anchor_my = my;
+            self.prev_ms = frame.timestamp_ms;
+            return None;
+        }
+
+        self.prev_ms = frame.timestamp_ms;
+        if self.rejected_as_scroll {
+            return None;
+        }
+
+        if !self.locked_pinch {
+            let total_dd = dist - self.anchor_dist;
+            let total_dm = (mx - self.anchor_mx).hypot(my - self.anchor_my);
+            if total_dm >= SCROLL_REJECT_TRAVEL && total_dd.abs() < total_dm * SCROLL_REJECT_RATIO {
+                self.rejected_as_scroll = true;
+                return None;
+            }
+            if total_dd.abs() >= PINCH_DEADZONE && total_dd.abs() >= total_dm * PINCH_DOMINANCE_RATIO
+            {
+                self.locked_pinch = true;
+                self.last_emit_dist = self.anchor_dist + total_dd.signum() * (PINCH_DEADZONE * 0.45);
+            } else {
+                return None;
+            }
+        }
+
+        let mut steps = 0i32;
+        while dist - self.last_emit_dist >= PINCH_STEP {
+            steps += 1;
+            self.last_emit_dist += PINCH_STEP;
+        }
+        while dist - self.last_emit_dist <= -PINCH_STEP {
+            steps -= 1;
+            self.last_emit_dist -= PINCH_STEP;
+        }
+        (steps != 0).then_some(GestureUpdate::PinchZoom { steps })
+    }
+}
+
 /// Stateful Win32 Raw Input HID engine returning continuous 1:1 `GestureUpdate` events.
 #[derive(Default)]
 pub struct TouchpadEngine {
     devices: HashMap<isize, DeviceInfo>,
     tracker: GestureTracker,
+    pinch: PinchTracker,
     raw_buf: Vec<u8>,
     logged_attach: bool,
 }
@@ -544,6 +662,7 @@ impl TouchpadEngine {
         self.devices.clear();
         self.tracker.reset();
         self.tracker.saw_four_plus = false;
+        self.pinch.reset();
         self.logged_attach = false;
     }
     pub fn process_wm_input(
@@ -631,7 +750,10 @@ impl TouchpadEngine {
                 let mut report = self.raw_buf[start..end].to_vec();
                 if let Some(frame) = info.parse_report(&mut report, ts) {
                     if let Some(ev) = self.tracker.feed(&frame, cfg) {
+                        self.pinch.reset();
                         events.push(ev);
+                    } else if let Some(pev) = self.pinch.feed(&frame, cfg) {
+                        events.push(pev);
                     }
                 }
             }
@@ -754,6 +876,49 @@ mod tests {
         // 3 fingers with 1 palm (confident=false)
         assert_eq!(tr.feed(&frame(50, &[(0.5, 0.5, true), (0.55, 0.5, true), (0.6, 0.5, false)]), &cfg), None);
         assert_eq!(tr.feed(&frame(90, &[(0.2, 0.5, true), (0.25, 0.5, true), (0.3, 0.5, false)]), &cfg), None);
+    }
+
+    #[test]
+    fn pinch_spread_and_pinch_in_emit_zoom_steps() {
+        let cfg = TouchpadConfig::default();
+        let mut pt = PinchTracker::default();
+        assert_eq!(pt.feed(&frame(0, &[(0.45, 0.5, true), (0.55, 0.5, true)]), &cfg), None);
+        // Spread apart (0.10 -> 0.16, dd = +0.06, midpoint unchanged)
+        match pt.feed(&frame(20, &[(0.42, 0.5, true), (0.58, 0.5, true)]), &cfg) {
+            Some(GestureUpdate::PinchZoom { steps }) => assert!(steps >= 1, "expected zoom in, got {steps}"),
+            other => panic!("expected PinchZoom +, got {other:?}"),
+        }
+        // Pinch closer together (0.16 -> 0.08, dd = -0.08)
+        match pt.feed(&frame(40, &[(0.46, 0.5, true), (0.54, 0.5, true)]), &cfg) {
+            Some(GestureUpdate::PinchZoom { steps }) => assert!(steps <= -1, "expected zoom out, got {steps}"),
+            other => panic!("expected PinchZoom -, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn two_finger_scroll_never_triggers_pinch_zoom() {
+        let cfg = TouchpadConfig::default();
+        let mut pt = PinchTracker::default();
+        assert_eq!(pt.feed(&frame(0, &[(0.48, 0.30, true), (0.52, 0.30, true)]), &cfg), None);
+        // Parallel vertical scroll with slight finger jitter
+        assert_eq!(pt.feed(&frame(20, &[(0.478, 0.38, true), (0.524, 0.38, true)]), &cfg), None);
+        // Even if distance changes later during the same scroll, it stays locked out
+        assert_eq!(pt.feed(&frame(40, &[(0.42, 0.48, true), (0.58, 0.48, true)]), &cfg), None);
+    }
+
+    #[test]
+    fn three_finger_touch_resets_pinch_tracker() {
+        let cfg = TouchpadConfig::default();
+        let mut pt = PinchTracker::default();
+        assert_eq!(pt.feed(&frame(0, &[(0.45, 0.5, true), (0.55, 0.5, true)]), &cfg), None);
+        assert!(matches!(
+            pt.feed(&frame(20, &[(0.41, 0.5, true), (0.59, 0.5, true)]), &cfg),
+            Some(GestureUpdate::PinchZoom { steps }) if steps >= 1
+        ));
+        // 3rd finger resets pinch state completely
+        assert_eq!(pt.feed(&frame(35, &[(0.41, 0.5, true), (0.50, 0.5, true), (0.59, 0.5, true)]), &cfg), None);
+        // Next 2-finger frame starts fresh anchor instead of jumping from old distance
+        assert_eq!(pt.feed(&frame(55, &[(0.46, 0.5, true), (0.54, 0.5, true)]), &cfg), None);
     }
 
     #[test]

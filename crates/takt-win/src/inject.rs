@@ -10,7 +10,8 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_CONTROL,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_BACK,
+    VK_CONTROL,
     VK_F4, VK_HOME, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RETURN, VK_RIGHT, VK_RMENU,
     VK_RSHIFT, VK_SHIFT, VK_SPACE, VK_TAB,
 };
@@ -64,6 +65,33 @@ fn send_inputs(inputs: &[INPUT]) {
     unsafe {
         let _ = SendInput(inputs, std::mem::size_of::<INPUT>() as i32);
     }
+}
+
+pub fn send_ctrl_wheel(steps: i32) {
+    if steps == 0 {
+        return;
+    }
+    let count = steps.abs().min(4) as usize;
+    let wheel_delta = (steps.signum() * 120) as u32;
+    let mut inputs = Vec::with_capacity(count + 2);
+    inputs.push(kb_input(VK_LCONTROL.0, 0x1D, KEYBD_EVENT_FLAGS(0)));
+    for _ in 0..count {
+        inputs.push(INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: wheel_delta,
+                    dwFlags: MOUSEEVENTF_WHEEL,
+                    time: 0,
+                    dwExtraInfo: TAKT_EXTRA_INFO,
+                },
+            },
+        });
+    }
+    inputs.push(kb_input(VK_LCONTROL.0, 0x1D, KEYEVENTF_KEYUP));
+    send_inputs(&inputs);
 }
 
 pub fn send_alt_mask() {

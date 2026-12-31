@@ -18,9 +18,10 @@ use takt_lang::TypedWordBuffer;
 use takt_win::{
     build_loading_card, copy_selected_paths, enumerate_switchable_apps, evaluate_offline_lookup,
     extract_token_at_cursor, foreground_context, foreground_context_fast, is_active_layout_ru,
-    is_launcher_exe, jump_dialog_to_path, kill_myasus_if_f12_triggered, launch_shell_target,
-    open_folder_in_arke, register_touchpad_raw_input, replace_in_place, resolve_path_at_point,
-    send_alt_f4, send_ctrl_click, send_ctrl_vk, send_ctrl_vk_sc, send_unicode_text, send_vk,
+    is_launcher_exe, is_telegram_media_viewer_foreground, jump_dialog_to_path,
+    kill_myasus_if_f12_triggered, launch_shell_target, open_folder_in_arke,
+    register_touchpad_raw_input, replace_in_place, resolve_path_at_point, send_alt_f4,
+    send_ctrl_click, send_ctrl_vk, send_ctrl_vk_sc, send_ctrl_wheel, send_unicode_text, send_vk,
     send_win_shift_s, signal_quicknote, switch_window_layout, translate_en_ru_online,
     trim_working_set, turn_off_capslock_if_on, GestureAxis, GestureUpdate, HotCornerState,
     LookupCard, SpatialAppStrip, TopRightHotCornerState, TouchpadEngine,
@@ -1151,6 +1152,13 @@ unsafe extern "system" fn host_wnd_proc(
                                 if !swipe_stage::is_stage_visible() {
                                     lookup_card::close();
                                     spawn_lookup(st.shared.host_hwnd);
+                                }
+                            }
+                            GestureUpdate::PinchZoom { steps } => {
+                                if !swipe_stage::is_stage_visible()
+                                    && is_telegram_media_viewer_foreground()
+                                {
+                                    send_ctrl_wheel(steps);
                                 }
                             }
                             GestureUpdate::Cancel => {

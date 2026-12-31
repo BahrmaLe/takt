@@ -11,8 +11,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, GUITHREADINFO, GWL_STYLE,
-    SMTO_ABORTIFHUNG, WM_INPUTLANGCHANGEREQUEST,
+    GetWindowTextW, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, GUITHREADINFO,
+    GWL_STYLE, SMTO_ABORTIFHUNG, WM_INPUTLANGCHANGEREQUEST,
 };
 
 static FG_CACHE: Mutex<Option<(Instant, ForegroundCtx)>> = Mutex::new(None);
@@ -211,6 +211,26 @@ pub fn foreground_context_fast() -> ForegroundCtx {
         }
         ctx
     }
+}
+
+pub fn is_telegram_media_viewer_foreground() -> bool {
+    let ctx = foreground_context_fast();
+    if ctx.hwnd == 0 || !ctx.exe_name.eq_ignore_ascii_case("Telegram.exe") {
+        return false;
+    }
+    let mut tbuf = [0u16; 128];
+    let len = unsafe { GetWindowTextW(hwnd_from_isize(ctx.hwnd), &mut tbuf) };
+    let title_low = if len > 0 {
+        String::from_utf16_lossy(&tbuf[..len as usize])
+            .trim()
+            .to_lowercase()
+    } else {
+        String::new()
+    };
+    if title_low.contains("media") || title_low.contains("медиа") {
+        return true;
+    }
+    ctx.is_fullscreen && !title_low.starts_with("telegram")
 }
 
 pub fn turn_off_capslock_if_on() {

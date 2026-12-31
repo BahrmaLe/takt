@@ -14,13 +14,14 @@ pub use guards::{
 };
 pub use inject::{
     clipboard_get_text, clipboard_set_text, convert_line_via_clipboard, replace_in_place,
-    send_alt_f4, send_alt_mask, send_ctrl_click, send_ctrl_vk, send_ctrl_vk_sc, send_unicode_text,
-    send_vk, send_win_shift_s, TAKT_EXTRA_INFO,
+    send_alt_f4, send_alt_mask, send_ctrl_click, send_ctrl_vk, send_ctrl_vk_sc, send_ctrl_wheel,
+    send_unicode_text, send_vk, send_win_shift_s, TAKT_EXTRA_INFO,
 };
 pub use layout::{
     foreground_context, foreground_context_fast, is_active_layout_ru, is_browser_exe,
     is_dialog_32770, is_file_manager, is_focused_password_control, is_launcher_exe,
-    switch_window_layout, turn_off_capslock_if_on, ForegroundCtx,
+    is_telegram_media_viewer_foreground, switch_window_layout, turn_off_capslock_if_on,
+    ForegroundCtx,
 };
 pub use lookup::{
     build_loading_card, evaluate_offline_lookup, extract_token_at_cursor, lookup_text_hybrid,
@@ -34,5 +35,5 @@ pub use switcher::{
 };
 pub use touchpad::{
     register_touchpad_raw_input, FingerContact, GestureAxis, GestureTracker, GestureUpdate,
-    TouchFrame, TouchpadEngine,
+    PinchTracker, TouchFrame, TouchpadEngine,
 };
